@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.build/
+App/.build/
+App/build/
+App/embed/build/
+App/embed/dist/
+test/
+.DS_Store
