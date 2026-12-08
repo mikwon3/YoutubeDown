@@ -34,6 +34,7 @@ def default_dir() -> Path:
 
 
 DEFAULT_DIR = default_dir()
+COHERE_MODEL = Path.home() / "Library/Application Support/SharedAI/Models/cohere-transcribe-2.0"
 MODELS = {
     "tiny": "mlx-community/whisper-tiny-mlx",
     "base": "mlx-community/whisper-base-mlx",
@@ -124,11 +125,24 @@ def main():
     ap.add_argument("--translate", action="store_true", help="translate to English instead of transcribing")
     ap.add_argument("-f", "--formats", default="srt", help="comma list: srt,vtt (default: srt)")
     ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--engine", choices=["whisper", "cohere"], default="whisper",
+                    help="cohere = Cohere Transcribe 2.0 (ko/en, more accurate; needs torch+transformers, see cohere_sub.py)")
+    ap.add_argument("--cohere-model", default=str(COHERE_MODEL), help="folder with the cohere-transcribe-2.0 files")
     a = ap.parse_args()
 
     formats = [x.strip() for x in a.formats.split(",")]
     kw = dict(model=a.model, language=a.language, task="translate" if a.translate else "transcribe",
               formats=formats, overwrite=a.overwrite)
+    if a.engine == "cohere":
+        if a.translate or a.watch:
+            ap.error("--translate and --watch are only available with --engine whisper")
+        if a.language not in (None, "ko", "en"):
+            ap.error("Cohere supports only ko and en (-l ko / -l en / auto)")
+        if not a.paths:
+            ap.error("give video paths")
+        import cohere_sub  # lazy: needs torch/transformers, not bundled in the frozen whisper_sub
+        cohere_sub.transcribe_files(list(collect(a.paths)), a.cohere_model, a.language, formats, overwrite=a.overwrite)
+        return
     if a.watch:
         watch(Path(a.watch).expanduser(), **kw)
     elif a.paths:

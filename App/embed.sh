@@ -17,4 +17,5 @@ curl -fsSL -o build/deno.zip https://github.com/denoland/deno/releases/latest/do
 unzip -o -q build/deno.zip -d "$OUT" && chmod +x "$OUT/deno"
 FF=$("$ROOT/.venv/bin/python" -c "import imageio_ffmpeg as i;print(i.get_ffmpeg_exe())")
 cp "$FF" "$OUT/ffmpeg"; chmod +x "$OUT/ffmpeg"
+cp "$ROOT/cohere_sub.py" "$OUT/cohere_sub.py"
 du -sh "$OUT"/*

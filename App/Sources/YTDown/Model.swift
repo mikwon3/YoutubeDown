@@ -67,6 +67,7 @@ struct Options {
     var resolution: String      // best / 1080 / 720 / 480
     var subtitles: Bool
     var model: String
+    var engine = "whisper"      // whisper / cohere (Cohere Transcribe 2.0, ko/en only)
     var language: String        // "" = auto
     var translate: String       // "" none / "en" (Whisper) / "ko" (Whisper + on-device Translation)
     var srt: Bool
@@ -151,11 +152,47 @@ final class Manager: ObservableObject {
     @Published var analyzing = false
     @Published var analyzeError = ""
     let broker = TranslationBroker()
+    @Published var cohereInstalled = Cohere.isInstalled
+    @Published var cohereBusy = false
+    @Published var cohereMessage = ""
+    @Published var cohereProgress = 0.0
     private var running = 0
 
     init() {
         Tools.prepare()
         refreshVersion()
+    }
+
+    /// Downloads the Python runtime, packages and model for the Cohere engine (the caller asked the user first).
+    func installCohere() {
+        guard !cohereBusy else { return }
+        cohereBusy = true
+        cohereProgress = 0
+        cohereMessage = "Cohere 설치 준비 중…"
+        Task {
+            do {
+                if !Cohere.packInstalled {
+                    try await Cohere.installPack { text, value in
+                        Task { @MainActor in self.cohereMessage = text; self.cohereProgress = value * 0.2 }
+                    }
+                }
+                if !Cohere.modelInstalled {
+                    cohereMessage = "Cohere 모델을 내려받는 중… (약 4.3GB)"
+                    try await Cohere.downloadModel { value in
+                        Task { @MainActor in
+                            self.cohereProgress = 0.2 + 0.8 * value
+                            self.cohereMessage = "Cohere 모델을 내려받는 중… \(Int(value * 100))%"
+                        }
+                    }
+                }
+                cohereMessage = "Cohere 설치 완료"
+                cohereProgress = 1
+            } catch {
+                cohereMessage = "Cohere 설치 실패: " + error.localizedDescription
+            }
+            cohereInstalled = Cohere.isInstalled
+            cohereBusy = false
+        }
     }
 
     func refreshVersion() {
@@ -401,13 +438,25 @@ final class Manager: ObservableObject {
         if o.srt { formats.append("srt") }
         if o.vtt { formats.append("vtt") }
         if formats.isEmpty || (o.translate == "ko" && !formats.contains("srt")) { formats.insert("srt", at: 0) }
-        var args = [file, "-m", o.model, "-f", formats.joined(separator: ","), "--overwrite"]
-        if !o.language.isEmpty { args += ["-l", o.language] }
-        if o.translate == "en" { args.append("--translate") }
+        let cohere = o.engine == "cohere"
+        var args = [file, "-f", formats.joined(separator: ","), "--overwrite"]
+        if cohere {
+            guard Cohere.isInstalled else {
+                item.status = .failed
+                item.detail = "Cohere가 설치되어 있지 않습니다 (자막 설정에서 엔진을 다시 선택하면 설치합니다)"
+                return
+            }
+            args = [Cohere.scriptPath, "--model", Cohere.modelFolder.path] + args
+            if o.language == "ko" || o.language == "en" { args += ["-l", o.language] }
+        } else {
+            args += ["-m", o.model]
+            if !o.language.isEmpty { args += ["-l", o.language] }
+            if o.translate == "en" { args.append("--translate") }
+        }
 
         var tail = ""
         var srcLang = ""
-        let code = await exec(item, Tools.whisper, args) { line in
+        let code = await exec(item, cohere ? Cohere.pythonPath : Tools.whisper, args, extraEnv: cohere ? Cohere.pythonPathEnvironment : [:]) { line in
             if line.hasPrefix("Detected language") { item.detail = line }
             else if line.contains("no speech") { tail = "음성이 감지되지 않았습니다" }
             else if line.hasPrefix("done") {
@@ -415,6 +464,10 @@ final class Manager: ObservableObject {
                 if let r = line.range(of: #"\(([^)]+)\)"#, options: .regularExpression) {
                     srcLang = String(line[r].dropFirst().dropLast())
                 }
+            }
+            else if line.hasPrefix("progress "), let r = line.range(of: #"(\d+)/(\d+)"#, options: .regularExpression) {
+                let p = line[r].split(separator: "/").compactMap { Double($0) }
+                if p.count == 2, p[1] > 0 { item.progress = p[0] / p[1]; item.detail = "음성 인식 (Cohere) \(Int(p[0] / p[1] * 100))%" }
             }
             else if let r = line.range(of: #"(\d+)%\|"#, options: .regularExpression),
                     let v = Double(line[r].dropLast(2)) { item.progress = v / 100; item.detail = "음성 인식 \(Int(v))%" }
@@ -455,13 +508,13 @@ final class Manager: ObservableObject {
 
     // MARK: process helper
 
-    private func exec(_ item: DownloadItem, _ exe: String, _ args: [String],
+    private func exec(_ item: DownloadItem, _ exe: String, _ args: [String], extraEnv: [String: String] = [:],
                       onLine: @escaping @MainActor (String) -> Void) async -> Int32 {
         await withCheckedContinuation { cont in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: exe)
             p.arguments = args
-            p.environment = Tools.environment
+            p.environment = Tools.environment.merging(extraEnv) { $1 }.filter { !($0.key == "PYTHONHOME" && $0.value.isEmpty) }
             let pipe = Pipe()
             p.standardOutput = pipe
             p.standardError = pipe

@@ -9,6 +9,7 @@ struct ContentView: View {
     @AppStorage("concurrent") private var concurrent = 3
     @AppStorage("subtitles") private var subtitles = true
     @AppStorage("model") private var model = "turbo"
+    @AppStorage("engine") private var engine = "whisper"
     @AppStorage("language") private var language = ""
     @AppStorage("translateTo") private var translate = ""
     @AppStorage("audioKbps") private var audioKbps = 0
@@ -21,8 +22,13 @@ struct ContentView: View {
 
     private var opts: Options {
         Options(outDir: outDir, format: format, resolution: resolution, subtitles: subtitles,
-                model: model, language: language, translate: translate, srt: srt, vtt: vtt, playlistFull: playlistFull, audioKbps: audioKbps)
+                model: model, engine: cohere ? "cohere" : "whisper",
+                language: cohere && language != "ko" && language != "en" ? "" : language,
+                translate: cohere && translate == "en" ? "" : translate, srt: srt, vtt: vtt, playlistFull: playlistFull, audioKbps: audioKbps)
     }
+
+    private var cohere: Bool { engine == "cohere" }
+    @State private var askCohere = false
 
     private var trimmedURL: String { urlText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var singleURL: Bool { !trimmedURL.isEmpty && !trimmedURL.contains(where: \.isWhitespace) }
@@ -84,7 +90,7 @@ struct ContentView: View {
                 }.padding(4)
             }
 
-            GroupBox(label: Label("자막 생성 (Whisper)", systemImage: "captions.bubble.fill")) {
+            GroupBox(label: Label("자막 생성 (\(cohere ? "Cohere Transcribe 2.0" : "Whisper"))", systemImage: "captions.bubble.fill")) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Toggle("다운로드 후 자동 생성", isOn: $subtitles)
@@ -92,16 +98,27 @@ struct ContentView: View {
                         Button(action: chooseVideos) { Label("기존 파일로 자막 생성…", systemImage: "film") }
                     }
                     HStack {
-                        Picker("모델", selection: $model) {
-                            ForEach(["tiny", "base", "small", "medium", "large", "turbo"], id: \.self) { Text($0).tag($0) }
-                        }.frame(width: 160)
+                        Picker("엔진", selection: Binding(get: { engine }, set: selectEngine)) {
+                            Text("Whisper").tag("whisper")
+                            if Cohere.isSupported { Text("Cohere (정확, 한/영)").tag("cohere") }
+                        }.frame(width: 220)
+                        .help("Cohere Transcribe 2.0: 전문용어 인식이 더 정확하지만 한국어·영어만 지원하고 최초 1회 약 4.9GB 설치가 필요합니다 (Apple Silicon 전용)")
+                        if !cohere {
+                            Picker("모델", selection: $model) {
+                                ForEach(["tiny", "base", "small", "medium", "large", "turbo"], id: \.self) { Text($0).tag($0) }
+                            }.frame(width: 160)
+                        }
                         Picker("언어", selection: $language) {
                             Text("자동 감지").tag(""); Text("한국어").tag("ko"); Text("English").tag("en")
-                            Text("日本語").tag("ja"); Text("中文").tag("zh"); Text("Español").tag("es")
-                            Text("Français").tag("fr"); Text("Deutsch").tag("de")
+                            if !cohere {
+                                Text("日本語").tag("ja"); Text("中文").tag("zh"); Text("Español").tag("es")
+                                Text("Français").tag("fr"); Text("Deutsch").tag("de")
+                            }
                         }.frame(width: 180)
                         Picker("번역", selection: $translate) {
-                            Text("없음").tag(""); Text("영어").tag("en"); Text("한국어").tag("ko")
+                            Text("없음").tag("")
+                            if !cohere { Text("영어").tag("en") }
+                            Text("한국어").tag("ko")
                         }.frame(width: 150)
                         .help("한국어: 음성을 원어로 인식한 뒤 Mac 내장 번역(온디바이스)으로 .ko.srt 생성")
                         Toggle("SRT", isOn: $srt)
@@ -115,6 +132,10 @@ struct ContentView: View {
                 Button(manager.updating ? "업데이트 중…" : "yt-dlp 업데이트") { manager.updateYtdlp() }
                     .disabled(manager.updating).controlSize(.small)
                 Text(manager.updateMessage).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if manager.cohereBusy || !manager.cohereMessage.isEmpty {
+                    if manager.cohereBusy { ProgressView(value: manager.cohereProgress).frame(width: 90) }
+                    Text(manager.cohereMessage).font(.caption).foregroundStyle(.orange).lineLimit(1)
+                }
                 if !manager.info.isEmpty {
                     Text(manager.info).font(.caption).foregroundStyle(.blue).lineLimit(1)
                 }
@@ -140,6 +161,13 @@ struct ContentView: View {
         }
         .padding(14)
         .background(TranslationHost(broker: manager.broker))
+        .alert("Cohere 음성 인식 설치", isPresented: $askCohere) {
+            Button("설치") { engine = "cohere"; manager.installCohere() }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("Cohere Transcribe 2.0을 사용하려면 Python 런타임과 PyTorch(약 \(ByteCountFormatter.string(fromByteCount: Cohere.packSize, countStyle: .file)))와 모델(약 \(ByteCountFormatter.string(fromByteCount: Cohere.modelSize, countStyle: .file)))을 내려받아야 합니다. 지금 설치할까요?\n(python.org 빌드, PyPI, Hugging Face에서 내려받으며 인터넷 연결이 필요합니다)")
+        }
+        .onAppear { if cohere && !Cohere.isSupported { engine = "whisper" } }
     }
 
     static let presetKbps = [320, 256, 192, 128, 64]
@@ -182,6 +210,15 @@ struct ContentView: View {
                     .disabled(format == "mp4" && pickedHeights.isEmpty)
                 }
             }.padding(4)
+        }
+    }
+
+    /// Cohere needs a one-time ~4.9GB install; ask first, never download silently.
+    private func selectEngine(_ new: String) {
+        if new == "cohere" && !manager.cohereInstalled {
+            askCohere = true
+        } else {
+            engine = new
         }
     }
 
