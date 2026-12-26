@@ -3,6 +3,8 @@ import AppKit
 
 struct ContentView: View {
     @EnvironmentObject var manager: Manager
+    @EnvironmentObject var updater: Updater
+    @AppStorage(Updater.autoKey) private var autoUpdate = true
     @AppStorage("outDir") private var outDir = NSHomeDirectory() + "/Movies/Mac Video Library"
     @AppStorage("format") private var format = "mp4"
     @AppStorage("resolution") private var resolution = "best"
@@ -45,6 +47,7 @@ struct ContentView: View {
                 }
                 Spacer()
             }
+            UpdateBanner(updater: updater, busy: manager.items.contains { $0.status == .downloading || $0.status == .transcribing })
             if !Tools.ready {
                 Text("내장 도구를 찾을 수 없습니다: \(Tools.missing.joined(separator: ", ")). embed.sh 실행 후 build.sh로 다시 빌드하세요.")
                     .foregroundStyle(.red).font(.callout)
@@ -132,6 +135,16 @@ struct ContentView: View {
             }
 
             HStack {
+                Text("YT Down \(Updater.currentVersion)").font(.caption).foregroundStyle(.secondary)
+                Button(updater.state == .checking ? "확인 중…" : "업데이트 확인") { updater.check(manual: true) }
+                    .disabled(updater.state == .checking || updater.state == .downloading || updater.state == .installing)
+                    .controlSize(.small)
+                Toggle("자동 확인", isOn: $autoUpdate).toggleStyle(.checkbox).controlSize(.small)
+                    .help("실행할 때 하루에 한 번 새 버전을 확인합니다")
+                if case .upToDate(let v) = updater.state {
+                    Text("최신 버전입니다 (\(v))").font(.caption).foregroundStyle(.green)
+                }
+                Divider().frame(height: 12)
                 Text("yt-dlp \(manager.ytdlpVersion)").font(.caption).foregroundStyle(.secondary)
                 Button(manager.updating ? "업데이트 중…" : "yt-dlp 업데이트") { manager.updateYtdlp() }
                     .disabled(manager.updating).controlSize(.small)
@@ -171,7 +184,10 @@ struct ContentView: View {
         } message: {
             Text("Cohere Transcribe 2.0을 사용하려면 Python 런타임과 PyTorch(약 \(ByteCountFormatter.string(fromByteCount: Cohere.packSize, countStyle: .file)))와 모델(약 \(ByteCountFormatter.string(fromByteCount: Cohere.modelSize, countStyle: .file)))을 내려받아야 합니다. 지금 설치할까요?\n(python.org 빌드, PyPI, Hugging Face에서 내려받으며 인터넷 연결이 필요합니다)")
         }
-        .onAppear { if cohere && !Cohere.isSupported { engine = "whisper" } }
+        .onAppear {
+            if cohere && !Cohere.isSupported { engine = "whisper" }
+            updater.autoCheckIfDue()
+        }
     }
 
     static let presetKbps = [320, 256, 192, 128, 64]
