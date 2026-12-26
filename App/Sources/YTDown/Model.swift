@@ -496,7 +496,7 @@ final class Manager: ObservableObject {
             if (o.docx || o.hwpx) && tail.isEmpty {
                 do {
                     if docCues == nil { docCues = SubtitleFile.parseSRT(try String(contentsOfFile: base + ".srt", encoding: .utf8)) }
-                    let lines = (docCues ?? []).map { $0.text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ") }
+                    let lines = Documents.sentences((docCues ?? []).map(\.text))
                     let dir = (file as NSString).deletingLastPathComponent
                     var saved: [String] = []
                     for (kind, ext, on) in [(Documents.Kind.docx, "docx", o.docx), (.hwpx, "hwpx", o.hwpx)] where on {

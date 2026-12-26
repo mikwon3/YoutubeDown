@@ -1,4 +1,4 @@
-"""Saves subtitle text, one paragraph per cue and without time codes, as .docx (Word) or .hwpx (Hangul)."""
+"""Saves subtitle text, one paragraph per sentence and without time codes, as .docx (Word) or .hwpx (Hangul)."""
 import base64
 import io
 import zipfile
@@ -14,9 +14,29 @@ def _clean(text: str) -> str:
     return keep.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&apos;")
 
 
-def cue_lines(cues) -> list:
-    """One line per cue: the cue's text on a single line (no index, no timing)."""
-    return [" ".join(t.strip() for t in str(text).splitlines() if t.strip()) for text in cues]
+_ENDERS, _CLOSERS = set(".?!。！？…"), set("\"'”’)]）」』")
+
+
+def sentence_lines(cues) -> list:
+    """Cue texts joined and cut after each sentence end (. ? ! 。 ！ ？ …, plus closing quotes/brackets) that is followed
+    by a space or the end, so "3.5" stays whole. Text without any sentence punctuation keeps one line per cue."""
+    flat = [" ".join(t.strip() for t in str(c).splitlines() if t.strip()) for c in cues]
+    flat = [f for f in flat if f]
+    chars, result, cur, i = " ".join(flat), [], "", 0
+    while i < len(chars):
+        cur += chars[i]
+        if chars[i] in _ENDERS:
+            while i + 1 < len(chars) and (chars[i + 1] in _ENDERS or chars[i + 1] in _CLOSERS):
+                i += 1
+                cur += chars[i]
+            if i + 1 >= len(chars) or chars[i + 1] == " ":
+                if cur.strip():
+                    result.append(cur.strip())
+                cur = ""
+        i += 1
+    if cur.strip():
+        result.append(cur.strip())
+    return flat if len(result) <= 1 and len(flat) > 1 else result
 
 
 def build_hwpx(lines) -> bytes:

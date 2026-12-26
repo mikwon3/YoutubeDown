@@ -8,7 +8,7 @@ English translation (Whisper) and Korean translation (NLLB-200 via `translate_sr
 - `ytdown_qt.py` / `ytdown_win.py` – PyQt6 / tkinter GUI. `ytdown_core.py` – download queue, subtitles, translation (no GUI).
 - `whisper_win.py` – faster-whisper transcription (audio decoded with ffmpeg; CUDA if usable, else CPU).
 - `translate_srt.py` – Korean translation with NLLB-200.
-- `subdoc.py` – saves subtitle text, one paragraph per line and **without time codes**, as `.docx` or `.hwpx`
+- `subdoc.py` – saves subtitle text, one paragraph per sentence and **without time codes**, as `.docx` or `.hwpx`
   (tick DOCX / HWPX next to SRT / VTT; with Korean translation the files are named `<name>.ko.docx` / `<name>.ko.hwpx`).
   `hwpx_template.py` is its embedded Hangul package (generated from ScreenCut's template; do not edit).
 - `icon.ico`, `icon.png` – app icon.

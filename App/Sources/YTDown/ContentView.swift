@@ -126,11 +126,15 @@ struct ContentView: View {
                             Text("한국어").tag("ko")
                         }.frame(width: 150)
                         .help("한국어: 음성을 원어로 인식한 뒤 Mac 내장 번역(온디바이스)으로 .ko.srt 생성")
+                    }.disabled(false)
+                    HStack(spacing: 14) {
+                        Text("저장 형식").foregroundStyle(.secondary)
                         Toggle("SRT", isOn: $srt)
                         Toggle("VTT", isOn: $vtt)
-                        Toggle("DOCX", isOn: $docx).help("시간 표시 없이 자막 글만, 한 줄을 한 문단으로 저장")
-                        Toggle("HWPX", isOn: $hwpx).help("시간 표시 없이 자막 글만, 한 줄을 한 문단으로 저장")
-                    }.disabled(false)
+                        Toggle("DOCX", isOn: $docx).help("시간 표시 없이 자막 글만, 문장마다 줄을 나눠 저장")
+                        Toggle("HWPX", isOn: $hwpx).help("시간 표시 없이 자막 글만, 문장마다 줄을 나눠 저장")
+                        Spacer()
+                    }
                 }.padding(4)
             }
 

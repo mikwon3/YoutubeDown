@@ -130,10 +130,15 @@ class MainWindow(QMainWindow):
         self.docx = QCheckBox("DOCX"); self.docx.setChecked(bool(self.cfg["docx"]))
         self.hwpx = QCheckBox("HWPX"); self.hwpx.setChecked(bool(self.cfg["hwpx"]))
         for c in (self.docx, self.hwpx):
-            c.setToolTip("시간 표시 없이 자막 글만, 한 줄을 한 문단으로 저장")
+            c.setToolTip("시간 표시 없이 자막 글만, 문장마다 줄을 나눠 저장")
         for lab, w in (("모델", self.model), ("언어", self.lang), ("번역", self.tr)):
             r.addWidget(QLabel(lab)); r.addWidget(w)
-        r.addWidget(self.srt); r.addWidget(self.vtt); r.addWidget(self.docx); r.addWidget(self.hwpx); r.addStretch()
+        r.addStretch()
+        l.addLayout(r)
+        r = QHBoxLayout(); r.addWidget(QLabel("저장 형식"))
+        for w in (self.srt, self.vtt, self.docx, self.hwpx):
+            r.addWidget(w)
+        r.addStretch()
         l.addLayout(r)
         v.addWidget(g2)
 

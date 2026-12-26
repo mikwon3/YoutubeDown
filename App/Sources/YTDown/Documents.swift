@@ -26,6 +26,32 @@ enum Documents {
         return result
     }
 
+    /// Subtitle cue texts joined and cut after each sentence end (. ? ! 。 ！ ？ …, plus closing quotes/brackets) that is
+    /// followed by a space or the end, so "3.5" stays whole. Text without any sentence punctuation keeps one line per cue.
+    static func sentences(_ cues: [String]) -> [String] {
+        let flat = cues.map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ") }
+                       .filter { !$0.isEmpty }
+        let chars = Array(flat.joined(separator: " "))
+        let enders = Set(".?!。！？…"), closers = Set("\"'”’)]）」』")
+        var result: [String] = [], current = ""
+        var i = 0
+        while i < chars.count {
+            current.append(chars[i])
+            if enders.contains(chars[i]) {
+                while i + 1 < chars.count, enders.contains(chars[i + 1]) || closers.contains(chars[i + 1]) { i += 1; current.append(chars[i]) }
+                if i + 1 >= chars.count || chars[i + 1] == " " {
+                    let s = current.trimmingCharacters(in: .whitespaces)
+                    if !s.isEmpty { result.append(s) }
+                    current = ""
+                }
+            }
+            i += 1
+        }
+        let rest = current.trimmingCharacters(in: .whitespaces)
+        if !rest.isEmpty { result.append(rest) }
+        return result.count <= 1 && flat.count > 1 ? flat : result
+    }
+
     /// Lines of text from a TXT body (a trailing line break does not add an empty paragraph).
     static func lines(_ text: String) -> [String] {
         var value = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")

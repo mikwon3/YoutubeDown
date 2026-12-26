@@ -266,7 +266,7 @@ class Manager:
             cues = t.parse_srt(f.with_suffix(".srt").read_text(encoding="utf-8-sig"))
         if o.docx or o.hwpx:
             try:
-                lines = subdoc.cue_lines(c[2] for c in cues)
+                lines = subdoc.sentence_lines(c[2] for c in cues)
                 for kind, on in (("docx", o.docx), ("hwpx", o.hwpx)):
                     if on:
                         subdoc.save(kind, lines, f.with_name(f"{stem}.{kind}"))
