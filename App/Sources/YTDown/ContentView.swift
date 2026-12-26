@@ -15,6 +15,8 @@ struct ContentView: View {
     @AppStorage("audioKbps") private var audioKbps = 0
     @AppStorage("srt") private var srt = true
     @AppStorage("vtt") private var vtt = false
+    @AppStorage("docx") private var docx = false
+    @AppStorage("hwpx") private var hwpx = false
     @AppStorage("playlistFull") private var playlistFull = false
     @State private var urlText = ""
     @State private var pickedHeights = Set<Int>()
@@ -24,7 +26,7 @@ struct ContentView: View {
         Options(outDir: outDir, format: format, resolution: resolution, subtitles: subtitles,
                 model: model, engine: cohere ? "cohere" : "whisper",
                 language: cohere && language != "ko" && language != "en" ? "" : language,
-                translate: cohere && translate == "en" ? "" : translate, srt: srt, vtt: vtt, playlistFull: playlistFull, audioKbps: audioKbps)
+                translate: cohere && translate == "en" ? "" : translate, srt: srt, vtt: vtt, playlistFull: playlistFull, audioKbps: audioKbps, docx: docx, hwpx: hwpx)
     }
 
     private var cohere: Bool { engine == "cohere" }
@@ -123,6 +125,8 @@ struct ContentView: View {
                         .help("한국어: 음성을 원어로 인식한 뒤 Mac 내장 번역(온디바이스)으로 .ko.srt 생성")
                         Toggle("SRT", isOn: $srt)
                         Toggle("VTT", isOn: $vtt)
+                        Toggle("DOCX", isOn: $docx).help("시간 표시 없이 자막 글만, 한 줄을 한 문단으로 저장")
+                        Toggle("HWPX", isOn: $hwpx).help("시간 표시 없이 자막 글만, 한 줄을 한 문단으로 저장")
                     }.disabled(false)
                 }.padding(4)
             }

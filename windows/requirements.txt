@@ -1,0 +1,15 @@
+# runtime
+faster-whisper
+yt-dlp[default]
+# optional GPU runtime for faster-whisper (without these it falls back to CPU)
+nvidia-cublas-cu12
+nvidia-cudnn-cu12
+PyQt6
+# Korean translation (optional, see translate_srt.py)
+ctranslate2
+transformers
+sentencepiece
+# only needed once, to convert the NLLB model to CTranslate2 format
+torch
+# packaging
+pyinstaller

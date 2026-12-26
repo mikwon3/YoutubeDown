@@ -76,6 +76,8 @@ struct Options {
     var prefix = ""         // filename prefix, e.g. playlist index "03 - "
     var audioKbps = 0       // 0 = best; otherwise max audio bitrate (mp4) / mp3 bitrate
     var tag = ""            // filename suffix, e.g. " [1080p]" when several resolutions are picked
+    var docx = false        // subtitle text only (no time codes) as Word
+    var hwpx = false        // ... and as Hangul
 }
 
 struct VideoChoice: Identifiable {
@@ -437,7 +439,9 @@ final class Manager: ObservableObject {
         var formats: [String] = []
         if o.srt { formats.append("srt") }
         if o.vtt { formats.append("vtt") }
-        if formats.isEmpty || (o.translate == "ko" && !formats.contains("srt")) { formats.insert("srt", at: 0) }
+        if formats.isEmpty || (o.translate == "ko" && !formats.contains("srt")) || ((o.docx || o.hwpx) && !formats.contains("srt")) {
+            formats.insert("srt", at: 0)
+        }
         let cohere = o.engine == "cohere"
         var args = [file, "-f", formats.joined(separator: ","), "--overwrite"]
         if cohere {
@@ -473,18 +477,40 @@ final class Manager: ObservableObject {
                     let v = Double(line[r].dropLast(2)) { item.progress = v / 100; item.detail = "음성 인식 \(Int(v))%" }
         }
         if code == 0 {
+            let base = (file as NSString).deletingPathExtension
+            var docStem = (base as NSString).lastPathComponent
+            var docCues: [SubtitleCue]?
             if o.translate == "ko", tail.isEmpty, !srcLang.isEmpty, srcLang != "ko" {
                 item.progress = 0
                 item.detail = "한국어로 번역 중… (처음이면 언어 팩 다운로드 창이 뜰 수 있습니다)"
                 do {
-                    try await translateToKorean(file: file, from: srcLang, vtt: o.vtt)
-                    item.detail = "한국어 자막 저장: " + ((file as NSString).deletingPathExtension as NSString).lastPathComponent + ".ko.srt"
+                    docCues = try await translateToKorean(file: file, from: srcLang, vtt: o.vtt)
+                    docStem += ".ko"
+                    item.detail = "한국어 자막 저장: " + docStem + ".srt"
                 } catch {
                     item.status = .failed
                     item.detail = error.localizedDescription
                     return
                 }
             }
+            if (o.docx || o.hwpx) && tail.isEmpty {
+                do {
+                    if docCues == nil { docCues = SubtitleFile.parseSRT(try String(contentsOfFile: base + ".srt", encoding: .utf8)) }
+                    let lines = (docCues ?? []).map { $0.text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ") }
+                    let dir = (file as NSString).deletingLastPathComponent
+                    var saved: [String] = []
+                    for (kind, ext, on) in [(Documents.Kind.docx, "docx", o.docx), (.hwpx, "hwpx", o.hwpx)] where on {
+                        try Documents.write(kind, lines: lines, to: URL(fileURLWithPath: dir).appendingPathComponent("\(docStem).\(ext)"))
+                        saved.append("\(docStem).\(ext)")
+                    }
+                    item.detail += " · " + saved.joined(separator: ", ")
+                } catch {
+                    item.status = .failed
+                    item.detail = "문서 저장 실패: " + error.localizedDescription
+                    return
+                }
+            }
+            if !o.srt { try? FileManager.default.removeItem(atPath: base + ".srt") }   // only an intermediate for documents / translation
             item.status = .done
             item.progress = 1
             if !tail.isEmpty { item.detail = tail }
@@ -495,15 +521,17 @@ final class Manager: ObservableObject {
     }
 
     /// Translates `<video>.srt` (spoken language) into `<video>.ko.srt` (+ `.ko.vtt`) with the on-device model.
-    private func translateToKorean(file: String, from lang: String, vtt: Bool) async throws {
+    @discardableResult
+    private func translateToKorean(file: String, from lang: String, vtt: Bool) async throws -> [SubtitleCue] {
         let base = (file as NSString).deletingPathExtension
         let raw = try String(contentsOfFile: base + ".srt", encoding: .utf8)
         var cues = SubtitleFile.parseSRT(raw)
-        guard !cues.isEmpty else { return }
+        guard !cues.isEmpty else { return cues }
         let out = try await broker.translate(cues.map(\.text), from: lang)
         for i in cues.indices { cues[i].text = out[i] }
         try SubtitleFile.renderSRT(cues).write(toFile: base + ".ko.srt", atomically: true, encoding: .utf8)
         if vtt { try SubtitleFile.renderVTT(cues).write(toFile: base + ".ko.vtt", atomically: true, encoding: .utf8) }
+        return cues
     }
 
     // MARK: process helper
